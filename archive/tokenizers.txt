@@ -1,0 +1,728 @@
+/*
+    tokenizer
+*/
+
+namespace tokenizer {
+
+    bool is_num(const char c) { return '0' <= c && c <= '9'; }
+
+    int digitValue(char c) {
+        if (is_num(c))
+            return c - '0';
+
+        if ('a' <= c && c <= 'f')
+            return 10 + (c - 'a');
+
+        if ('A' <= c && c <= 'F')
+            return 10 + (c - 'A');
+
+        return -1;
+    }
+
+
+
+    enum class TokenKind {
+        eof,
+        identifier,
+        number,
+        symbol,
+        keyword
+    };
+
+    struct Token {
+        TokenKind kind = TokenKind::eof;
+        std::string_view value;
+        size_t line = 0;
+        size_t col = 0;
+    };
+
+    struct TokenStream : public BiN::VectorStream<Token> {
+        std::string_view source;
+
+    public:
+        TokenStream(std::string_view s, std::vector<Token>&& v)
+            : BiN::VectorStream<Token>(std::move(v)), source(s)
+        {
+        }
+
+        TokenStream() {};
+    };
+
+    class Tokenizer {
+    public:
+
+        std::unordered_set<std::string_view> compounds = {
+            "==",
+            "!=",
+            ">=",
+            "<=",
+            "=>",
+            "<-",
+            "->",
+            "::",
+            "..",
+
+            "...",
+            "===",
+            "<=>",
+            "<->",
+        };
+
+        std::unordered_set<std::string_view> keywords = {
+            "_print",
+
+            "break",
+            "case",
+
+            "auto",
+
+            "var",
+
+            "if",
+            "else",
+
+            "func",
+
+            "do",
+            "end",
+        };
+
+        bool is_ident(const char c) {
+            return
+                (c == '_')
+                || ('a' <= c && c <= 'z')
+                || ('A' <= c && c <= 'Z')
+                || is_num(c)
+                ;
+        }
+
+        bool is_WS(const char c) { return std::isspace(static_cast<unsigned char>(c)); }
+
+        bool is_compound(std::string_view s) {
+            return compounds.find(s) != compounds.end();
+        }
+
+        bool is_num_char(const char c) {
+            return is_ident(c) || c == '.';
+        }
+
+        TokenStream tokenize(const char* str) {
+            std::vector<Token> r;
+
+            size_t index = 0;
+
+            size_t line = 0;
+            size_t col = 0;
+
+            auto peek = [&]()->char { return str[index]; };
+            auto eat = [&]()->char {
+                col++;
+                return str[index++];
+                };
+            auto eats = [&](size_t n = 0) {
+                for (size_t i = 0; i < n; i++)
+                    eat();
+                };
+
+            auto skipWS = [&]()->bool {
+                char c = peek();
+
+                while (is_WS(c)) {
+                    eat();
+                    if (c == '\n') {
+                        line++;
+                        col = 1;
+                    }
+                    c = peek();
+                }
+
+                return peek() != '\0';
+                };
+
+            auto push = [&](TokenKind kind, std::string_view value) {
+                r.push_back({
+                    .kind = kind,
+                    .value = value,
+                    .line = line,
+                    .col = col
+                    });
+                };
+
+
+
+            while (skipWS()) {
+                char c = peek();
+
+                //preparser instructions
+                if (c == '#')
+                {
+                    //TEMP
+                    eat();
+                }
+                //quoted identifiers
+                else if (c == '"')
+                {
+                    eat();
+
+                    size_t start = index;
+                    size_t i = start;
+                    size_t lines = 0;
+
+                    for (char c = str[i]; c != '"'; c = str[++i])
+                        if (c == '\n') lines++;
+                        else if (c == '\\') i++;
+
+                    push(
+                        TokenKind::identifier,
+                        { str + start, i - start }
+                    );
+
+                    line += lines;
+                    eats(i - start + 1);
+                }
+                //also quoted identifiers
+                else if (c == '\'')
+                {
+                    eat();
+
+                    size_t start = index;
+                    size_t i = start;
+                    size_t lines = 0;
+
+                    for (char c = str[i]; c != '\''; c = str[++i])
+                        if (c == '\n') lines++;
+                        else if (c == '\\') i++;
+
+                    push(
+                        TokenKind::identifier,
+                        { str + start, i - start }
+                    );
+
+                    line += lines;
+                    eats(i - start + 1);
+                }
+                //numbers
+                else if (is_num(c))
+                {
+                    size_t start = index;
+                    size_t i = start;
+
+                    while (is_num_char(str[i])) i++;
+
+                    push(TokenKind::number, { str + start, i - start });
+
+                    eats(i - start); //nom nom
+                }
+                //keywords or identifiers
+                else if (is_ident(c))
+                {
+                    size_t start = index;
+                    size_t i = start;
+
+                    while (is_ident(str[i])) i++;
+
+                    std::string_view value{ str + start, i - start };
+
+                    if (keywords.find(value) != keywords.end())
+                        push(TokenKind::keyword, value);
+                    else
+                        push(TokenKind::identifier, value);
+
+                    eats(i - start); //nom nom 
+                }
+                //symbols
+                else
+                {
+                    std::string_view three{ str + index, 3 };
+                    std::string_view two{ str + index, 2 };
+                    std::string_view one{ str + index, 1 };
+
+                    if (is_compound(three)) {
+                        push(TokenKind::symbol, three);
+                        eats(3);
+                    }
+                    else if (is_compound(two)) {
+                        push(TokenKind::symbol, two);
+                        eats(2);
+                    }
+                    else {
+                        push(TokenKind::symbol, one);
+                        eat();
+                    }
+                }
+            }
+
+
+
+            return { str, std::move(r) };
+        }
+
+    };
+
+
+
+    template<class T>
+    bool parse_num(std::string_view text, T& result) {
+        uint16_t base = 10;
+        size_t i = 0;
+
+        if (text.size() > 2 && text[0] == '0')
+            switch (std::tolower(static_cast<unsigned char>(text[1]))) {
+            case 'x': base = 16; i = 2; break;
+            case 'o': base = 8; i = 2; break;
+            case 'q': base = 4; i = 2; break;
+            case 'b': base = 2; i = 2; break;
+
+            case 'd': base = 10; i = 2; break;
+            }
+
+        T value = 0;
+        T fraction = 0;
+        T divisor = 1;
+
+        bool dot = false;
+
+        for (; i < text.size(); i++) {
+            char c = text[i];
+
+            if (c == '_') continue;
+
+            if (c == '.') {
+                if (dot) return false;
+
+                {
+                    T a = 0.1;
+                    if (a == 0)
+                        break;
+                }
+
+                dot = true;
+                continue;
+            }
+
+            int digit = digitValue(c);
+
+            if (digit < 0 || digit >= base)
+                return false;
+
+            if (dot) {
+                divisor *= base;
+                fraction += static_cast<T>(digit) / divisor;
+            }
+            else
+                value = value * base + digit;
+        }
+
+        result = value + fraction;
+        return true;
+    }
+
+}
+
+
+
+/*
+    better tokenizer
+*/
+
+//straight from CharGPT
+
+namespace tokenizer2 {
+
+
+    template<class T>
+    bool parse_num(std::string_view text, T& result) {
+
+
+        auto digit_value = [](char c)->char {
+            if ('0'<=c && c<='9')
+                return c - '0';
+
+            if ('a' <= c && c <= 'f')
+                return 10 + (c - 'a');
+
+            if ('A' <= c && c <= 'F')
+                return 10 + (c - 'A');
+
+            return -1;
+        };
+
+
+        uint16_t base = 10;
+        size_t i = 0;
+
+        if (text.size() > 2 && text[0] == '0')
+            switch (std::tolower(static_cast<unsigned char>(text[1]))) {
+            case 'x': base = 16; i = 2; break;
+            case 'o': base = 8;  i = 2; break;
+            case 'q': base = 4;  i = 2; break;
+            case 'b': base = 2;  i = 2; break;
+            case 'd': base = 10; i = 2; break;
+        }
+
+        // Parse one number using the selected base.
+        auto parse_part = [&](std::string_view part, T& value) -> bool {
+            if (part.empty())
+                return false;
+
+            T integer = 0;
+            T fraction = 0;
+            T divisor = 1;
+            bool dot = false;
+
+            for (char c : part) {
+                if (c == '_')
+                    continue;
+
+                if (c == '.') {
+                    if (dot)
+                        return false;
+
+                    // Preserve the old behavior for integral types.
+                    T a = 0.1;
+                    if (a == 0)
+                        break;
+
+                    dot = true;
+                    continue;
+                }
+
+                int digit = digit_value(c);
+
+                if (digit < 0 || digit >= base)
+                    return false;
+
+                if (dot) {
+                    divisor *= base;
+                    fraction += static_cast<T>(digit) / divisor;
+                }
+                else {
+                    integer = integer * base + digit;
+                }
+            }
+
+            value = integer + fraction;
+            return true;
+            };
+
+        // Find the optional p/P exponent separator.
+        size_t p = text.find_first_of("pP", i);
+
+        std::string_view number_part = text.substr(
+            i,
+            p == std::string_view::npos ? p : p - i
+        );
+
+        T value = 0;
+
+        if (!parse_part(number_part, value))
+            return false;
+
+        // No exponent: ordinary number.
+        if (p == std::string_view::npos) {
+            result = value;
+            return true;
+        }
+
+        // Parse the exponent using the same base.
+        size_t exponent_start = p + 1;
+        bool negative_exponent = false;
+
+        if (exponent_start < text.size() && text[exponent_start] == '-') {
+            negative_exponent = true;
+            ++exponent_start;
+        }
+
+        T exponent = 0;
+
+        if (!parse_part(text.substr(exponent_start), exponent))
+            return false;
+
+        if (negative_exponent)
+            exponent = -exponent;
+
+        result = value * static_cast<T>(
+            std::pow(static_cast<T>(base), exponent)
+        );
+
+        return true;
+    }
+
+    enum class TokenKind {
+        eof,
+        number,
+        identifier,
+        reserved
+    };
+
+    struct Token {
+        TokenKind kind = TokenKind::eof;
+        std::string value = "<eof>";
+        size_t line = 0;
+        size_t col = 0;
+        std::string src = "auto generated";
+    };
+
+    using TokenStream = BiN::VectorStream<Token>;
+
+    struct Tokenizer {
+
+        std::unordered_set<std::string> whitespace_chars = {
+            " ", "\t", "\n", "\r", "\f", "\v"
+        };
+
+        std::unordered_set<std::string> compound_chars{};
+        std::unordered_set<std::string> keywords{};
+
+        TokenStream tokenize(
+            std::string_view source,
+            std::string_view source_name = "auto generated"
+        ) {
+            TokenStream r{};
+
+            size_t base = 0;
+
+            size_t line = 1;
+            size_t col = 1;
+
+            // Character classification
+
+            auto is_num = [](char c) -> bool {
+                return '0' <= c && c <= '9';
+            };
+
+            auto is_whitespace = [&](char c) -> bool {
+                return whitespace_chars.count(std::string(1, c));
+            };
+
+            auto is_compound_char = [&](char c) -> bool {
+                for (const auto& compound : compound_chars)
+                    if (compound.find(c) != std::string::npos)
+                        return true;
+
+                return false;
+            };
+
+            // Returns the longest compound starting at base.
+            // Returns 0 if no complete compound matches.
+
+            auto get_compound_length = [&]() -> size_t {
+                size_t best = 0;
+
+                for (const auto& compound : compound_chars) {
+
+                    if (compound.size() <= best)
+                        continue;
+
+                    if (compound.size() > source.size() - base)
+                        continue;
+
+                    if (source.substr(base, compound.size()) == compound)
+                        best = compound.size();
+                }
+
+                return best;
+                };
+
+            // Character consumption
+
+            auto peek = [&](size_t offset = 0) -> char {
+                if (base + offset >= source.size())
+                    return '\0';
+
+                return source[base + offset];
+                };
+
+            auto eat = [&]() -> char {
+                if (base >= source.size())
+                    return '\0';
+
+                char c = source[base++];
+
+                if (c == '\n') {
+                    line++;
+                    col = 1;
+                }
+                else {
+                    col++;
+                }
+
+                return c;
+                };
+
+            // Token creation
+
+            auto push = [&](TokenKind kind,
+                std::string_view value,
+                size_t token_line,
+                size_t token_col) {
+
+                    r.data.push_back({
+                        .kind = kind,
+                        .value = std::string(value),
+                        .line = token_line,
+                        .col = token_col,
+                        .src = std::string(source_name)
+                        });
+                };
+
+            // Main tokenizer loop
+
+            while (base < source.size()) {
+
+                char c = peek();
+
+                // Whitespace
+                if (is_whitespace(c)) {
+                    eat();
+                    continue;
+                }
+
+                const size_t start = base;
+                const size_t start_line = line;
+                const size_t start_col = col;
+
+                // Preparser instructions (temporary old behavior)
+                if (c == '#') {
+                    eat();
+                    continue;
+                }
+
+                // Quoted identifiers
+                if (c == '"' || c == '\'') {
+
+                    const char quote = eat();
+                    const size_t content_start = base;
+
+                    while (base < source.size()) {
+
+                        char current = peek();
+
+                        if (current == '\\') {
+                            eat();
+
+                            if (base < source.size())
+                                eat();
+
+                            continue;
+                        }
+
+                        if (current == quote)
+                            break;
+
+                        eat();
+                    }
+
+                    const size_t content_end = base;
+
+                    push(
+                        TokenKind::identifier,
+                        source.substr(
+                            content_start,
+                            content_end - content_start
+                        ),
+                        start_line,
+                        start_col
+                    );
+
+                    // Consume closing quote if present
+                    if (base < source.size())
+                        eat();
+
+                    continue;
+                }
+
+                // Numbers
+                //
+                // Everything after the first digit belongs to
+                // the number until a separator is encountered.
+                //
+                // This deliberately preserves old behavior:
+                // 123abc -> number
+
+                if (is_num(c)) {
+
+                    while (base < source.size()) {
+
+                        char current = peek();
+
+                        if (is_whitespace(current))
+                            break;
+
+                        if (current != '.' && is_compound_char(current))
+                            break;
+
+                        eat();
+                    }
+
+                    push(
+                        TokenKind::number,
+                        source.substr(start, base - start),
+                        start_line,
+                        start_col
+                    );
+
+                    continue;
+                }
+
+                // Reserved symbols
+                //
+                // Compound matches take priority.
+                // Otherwise, a single configured compound
+                // character becomes a reserved token.
+
+                if (is_compound_char(c)) {
+
+                    size_t length = get_compound_length();
+
+                    if (length == 0)
+                        length = 1;
+
+                    for (size_t i = 0; i < length; i++)
+                        eat();
+
+                    push(
+                        TokenKind::reserved,
+                        source.substr(start, length),
+                        start_line,
+                        start_col
+                    );
+
+                    continue;
+                }
+
+                // Identifiers and keywords
+                //
+                // Everything that isn't whitespace, numeric
+                // at the beginning, or a compound character
+                // is considered an identifier character.
+
+                while (base < source.size()) {
+
+                    char current = peek();
+
+                    if (is_whitespace(current))
+                        break;
+
+                    if (is_compound_char(current))
+                        break;
+
+                    eat();
+                }
+
+                std::string_view value =
+                    source.substr(start, base - start);
+
+                TokenKind kind =
+                    keywords.count(std::string(value))
+                    ? TokenKind::reserved
+                    : TokenKind::identifier;
+
+                push(kind, value, start_line, start_col);
+            }
+
+            return r;
+        }
+    };
+
+}
