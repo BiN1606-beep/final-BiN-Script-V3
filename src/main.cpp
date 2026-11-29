@@ -210,6 +210,19 @@ namespace diagnostics {
     };
 
     namespace components {
+        
+        struct Text : public DiagnosticComponent {
+            std::string body;
+
+            Text(std::string_view s)
+                : body(std::string(s))
+            {}
+
+            virtual void print(std::ostream& os, size_t indent = 0) const override {
+                do_indent(os, indent);
+                os << body << '\n';
+            }
+        };
 
     }
 
@@ -250,6 +263,12 @@ namespace diagnostics {
 
         std::string header;
         std::vector<std::unique_ptr<DiagnosticComponent>> components{};
+
+        template<class T, class... A>
+        Diagnostic& add_component(A... args) {
+            components.push_back(std::make_unique<T>(args...));
+            return *this;
+        }
 
     };
 
