@@ -315,6 +315,25 @@ namespace diagnostics {
 
 
 /*
+    global constants
+*/
+
+namespace constants {
+
+    const struct {
+        uint32_t TOKENIZATION = 1;
+        uint32_t PARSING = 2;
+        uint32_t PARSING_2 = 3;
+        uint32_t HIR = 4;
+        uint32_t MIR = 5;
+        uint32_t EXEC = 6;
+    } stage_code{};
+
+}
+
+
+
+/*
     real tokenizer
 */
 
@@ -726,14 +745,42 @@ namespace interpreter {
     semantic tree (painful)
 */
 
-namespace parseTree {
-    class Expr;
-}
-
 namespace semanticTree {
 
     class ExprNode;
     using ExprPtr = std::shared_ptr<const ExprNode>;
+    struct TypeInfo;
+
+    enum OperatorKind {
+        PREFIX,
+        SUFFIX,
+        BINARY,
+        OTHER
+    };
+
+
+
+    namespace errors {
+        
+        const struct {
+            uint32_t MAIN{1};
+
+            uint32_t NOTHING_FOUND{1};
+        } operator_misuse_c{};
+        diagnostics::Diagnostic& operator_misuse(OperatorKind kind, std::string_view name) {
+            
+        }
+
+        const struct {
+            uint32_t MAIN{2};
+
+            uint32_t NOTHING_FOUND{1};
+        } type_mismatch_c{};
+        diagnostics::Diagnostic& type_mismatch(const ExprNode& expr, TypeInfo* target) {
+            
+        }
+
+    }
 
 
 
@@ -922,8 +969,7 @@ namespace semanticTree {
             if (f)
                 return f(shared_from_this());
 
-            //TODO: use proper error
-            std::cerr << "cannot get size of expression :(\n";
+            diagnostics::exit_todo("errors for the following scenario: cannot get size of expression");
             return make_error_expr();
         }
 
@@ -1026,6 +1072,32 @@ namespace fundamentalTypes {
 */
 
 namespace parseTree {
+
+    namespace errors {
+
+        const struct {
+            uint32_t MAIN{1};
+            uint32_t DIFF_VALUE{1};
+            uint32_t DIFF_KIND{2};
+        } expected_token_c{};
+        diagnostics::Diagnostic& expected_token(const tokens3::Token& got, const tokens3::Token& expected) {
+            
+            bool same_kind = got.kind == expected.kind;
+            uint32_t last_code{expected_token_c.DIFF_KIND};
+            if (same_kind)
+                last_code = expected_token_c.DIFF_VALUE;
+
+            diagnostics::Diagnostic& r = diagnostics::push(diagnostics::RECOVERED, { constants::stage_code.PARSING, expected_token_c.MAIN, last_code });
+
+            //TODO: message with components
+            r.composition.main_message = "expected something else";
+
+            return r;
+        }
+
+    }
+
+
 
     class Parser;
     class Expr;
@@ -1266,13 +1338,11 @@ namespace parseTree {
         void parse_expect(std::string_view str) {
             auto t = stream->peek();
 
-            if (t.kind == Kind::IDENT)
-                //TODO: proper error
-                std::cerr << t.value << "unexpected identifier\n";
-            else if (t.value != str) {
-                //TODO: proper error
-                std::cerr << t.value << "expected something else\n";
-            }
+            if (t.kind == Kind::IDENT or t.value != str)
+                errors::expected_token(t, {
+                    .value = std::string(str),
+                    .kind = Kind::RESERVED
+                });
             else
                 stream->eat();
         }
