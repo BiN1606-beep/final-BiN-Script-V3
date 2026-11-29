@@ -60,6 +60,7 @@ namespace BiN {
 
     struct IPrintable {
         virtual void print(std::ostream& os, size_t indent = 0) const = 0;
+        virtual ~IPrintable() = default;
     };
 
     template<class T>
@@ -207,7 +208,9 @@ namespace diagnostics {
 
 
     struct DiagnosticComponent : public BiN::IPrintable {
+        
 
+        virtual ~DiagnosticComponent() = default;
     };
 
     namespace components {
@@ -218,48 +221,29 @@ namespace diagnostics {
 
     struct Diagnostic : public BiN::IPrintable {
         
-        struct StringComposition : public BiN::IPrintable {
-            std::string header;
-            std::string main_message;
-            std::vector<std::unique_ptr<DiagnosticComponent>> components{};
-            
-
-            virtual void print(std::ostream& os, size_t indent = 0) const override {
-                do_indent(os, indent);
-
-                os << header << ":\n";
-                os << main_message << '\n';
-
-                for (const auto& v : components)
-                    v->print(os, indent + 1);
+        Diagnostic(DiagnosticKind k, ErrorLevel l = ErrorLevel::ERROR)
+            : level(l), kind(k)
+        {
+            switch (l) {
+                case ErrorLevel::ERROR:     header = "ERROR"; break;
+                case ErrorLevel::WARNING:   header = "WARNING"; break;
+                case ErrorLevel::INFO:      header = "INFO"; break;
+                case ErrorLevel::IGNORE:    header = "IGNORE"; break;
             }
-        } composition;
-
-        StringComposition get_auto_string_composition() const {
-            StringComposition r{};
-            
-            switch (level) {
-                case ErrorLevel::ERROR:     r.header = "ERROR"; break;
-                case ErrorLevel::WARNING:   r.header = "WARNING"; break;
-                case ErrorLevel::INFO:      r.header = "INFO"; break;
-                case ErrorLevel::IGNORE:    r.header = "IGNORE"; break;
-            }
-            switch (kind) {
-                case DiagnosticKind::FATAL:     r.header += " (fatal)"; break;
-                case DiagnosticKind::BLOCKING:  r.header += " (blocking)"; break;
+            switch (k) {
+                case DiagnosticKind::FATAL:     header += " (fatal)"; break;
+                case DiagnosticKind::BLOCKING:  header += " (blocking)"; break;
                 default: break;
             }
-
-
-            return r;
-        }
-
-        StringComposition& auto_composition() {
-            return composition = get_auto_string_composition();
         }
 
         virtual void print(std::ostream& os, size_t indent = 0) const override {
-            composition.print(os, indent);
+            do_indent(os, indent);
+            os << header;
+
+            for (const auto& v : components)
+                v->print(os, indent + 1);
+
             do_indent(os, indent);
             os << "(error code: "<< code_to_string(error_code) << ")\n";
         }
@@ -267,6 +251,9 @@ namespace diagnostics {
         DiagnosticKind kind;
         ErrorLevel level;
         ErrorCode error_code{};
+
+        std::string header;
+        std::vector<std::unique_ptr<DiagnosticComponent>> components{};
 
     };
 
@@ -288,20 +275,17 @@ namespace diagnostics {
             exit_fault({
                 "diagnostics::current_state.stages was empty when trying to push diagnostic\n"
             });
-
-        Diagnostic r{};
-        std::vector<Diagnostic>& current_v = current_state.stages.back().errors;
-
-        r.error_code = code;
-        r.kind = kind;
-        r.level = 
+        
+        ErrorLevel level = 
             (kind == RECOVERED) ? ErrorLevel::WARNING
             : (kind == INFO) ? ErrorLevel::IGNORE
             : ErrorLevel::ERROR
             ;
-        
-        r.auto_composition();
-        
+        Diagnostic r{kind, level};
+        r.error_code = code;
+
+        std::vector<Diagnostic>& current_v = current_state.stages.back().errors;
+               
         current_v.push_back(std::move(r));
         return current_v.back();
     }
@@ -508,6 +492,8 @@ namespace tokens3 {
 
         std::string src_name {"auto generated"};
 
+        size_t index{0};
+
         size_t line{0};
         size_t col {0};
 
@@ -624,6 +610,7 @@ namespace tokens3 {
                 
                 Token token{
                     .src_name = std::string(src_name),
+                    .index = index,
                     .line = line,
                     .col = col,
                 };
@@ -1134,7 +1121,6 @@ namespace parseTree {
             diagnostics::Diagnostic& r = diagnostics::push(diagnostics::RECOVERED, { constants::stage_code.PARSING, expected_token_c.MAIN, last_code });
 
             //TODO: message with components
-            r.composition.main_message = "expected something else";
 
             return r;
         }
