@@ -47,10 +47,6 @@ const char* TEXT =
     utils
 */
 
-void CRASH_THE_FUCKING_PROGRAM() {
-    CRASH_THE_FUCKING_PROGRAM();
-}
-
 void do_indent(std::ostream& os, size_t indent) {
     while (indent--)
         os << "  ";
@@ -772,6 +768,8 @@ namespace interpreter {
 namespace semanticTree {
 
     class ExprNode;
+    //very important that it is a shared_ptr and not a unique_ptr
+    //represent references to immmutable nodes
     using ExprPtr = std::shared_ptr<const ExprNode>;
     struct TypeInfo;
 
@@ -859,6 +857,7 @@ namespace semanticTree {
 
     struct ErrorType : public TypeInfo {
         virtual bool equals(TypeInfo* other) override {
+            //prevent cascading type errors
             return true;
         }
     } error_type;
@@ -926,7 +925,8 @@ namespace semanticTree {
             iter = r_overload_ops.find(key);
             if (iter != r_overload_ops.end())
                 return iter->second(shared_from_this(), rhs);
-
+            
+            //always check for the type operators last, overloads take priority
             iter = type_ops.find(key);
             if (iter != type_ops.end())
                 return iter->second(shared_from_this(), rhs);
@@ -1029,6 +1029,7 @@ namespace semanticTree {
 
 
 
+    //as permissive as possible to prevent cascading errors
     class ErrorExpr : public ExprNode {
     public:
 
@@ -1103,22 +1104,32 @@ namespace parseTree {
 
     namespace errors {
 
+        uint32_t ENCOUNTER_END_MAIN{2};
+
         const struct {
             uint32_t MAIN{1};
 
             uint32_t DIFF_VALUE{1};
             uint32_t DIFF_KIND{2};
-            uint32_t ENCOUNTER_END{3};
+
+            uint32_t ENCOUNTER_END{1};
         } expected_token_c{};
         diagnostics::Diagnostic& expected_token(const tokens3::Token& got, const tokens3::Token& expected) {
             
-            uint32_t last_code{expected_token_c.DIFF_KIND};
-            if (got.kind == expected.kind)
-                last_code = expected_token_c.DIFF_VALUE;
-            else if (got.kind == tokens3::Token::END)
-                last_code = expected_token_c.ENCOUNTER_END;
+            diagnostics::ErrorCode code;
 
-            diagnostics::Diagnostic& r = diagnostics::push(diagnostics::RECOVERED, { constants::stage_code.PARSING, expected_token_c.MAIN, last_code });
+            if (got.kind == tokens3::Token::END) {
+                code = {constants::stage_code.PARSING, ENCOUNTER_END_MAIN, expected_token_c.ENCOUNTER_END};
+            } else {
+                code = {constants::stage_code.PARSING, expected_token_c.MAIN};
+
+                if (got.kind == expected.kind)
+                    code.push_back(expected_token_c.DIFF_VALUE);
+                else
+                    code.push_back(expected_token_c.DIFF_KIND);
+            }
+
+            diagnostics::Diagnostic& r = diagnostics::push(diagnostics::RECOVERED, code);
 
             //TODO: message with components
 
@@ -1368,7 +1379,7 @@ namespace parseTree {
         void parse_expect(std::string_view str) {
             auto t = stream->peek();
 
-            if (t.kind == Kind::IDENT or t.value != str)
+            if (t.kind != Kind::RESERVED or t.value != str)
                 errors::expected_token(t, {
                     .value = std::string(str),
                     .kind = Kind::RESERVED
