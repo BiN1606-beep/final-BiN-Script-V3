@@ -130,6 +130,48 @@ namespace BiN {
 
 namespace diagnostics {
 
+    struct FatalExit {
+        std::string_view message;
+        std::optional<int> exit_code;
+    };
+    [[noreturn]] void exit_fatal(FatalExit data) {
+        std::cerr << "FATAL ERROR:\n"
+            << data.message << std::endl;
+
+        if (data.exit_code)
+            exit(data.exit_code.value());
+        else
+            exit(EXIT_FAILURE);
+    }
+
+    struct FaultExit {
+        std::optional<std::string_view> message;
+        std::optional<int> exit_code;
+    };
+    [[noreturn]] void exit_fault(FaultExit data) {
+        std::cerr << "COMPILER FAILURE:";
+
+        if (data.message)
+            std::cerr << '\n'
+                << data.message.value() << std::endl;
+        else
+            std::cerr << " unspsecified" << std::endl;
+
+        if (data.exit_code)
+            exit(data.exit_code.value());
+        else
+            exit(EXIT_FAILURE);
+    }
+
+    [[noreturn]] void exit_todo(std::string_view message) {
+        std::cerr << "UNIMPLEMENTED FEATURE:\n"
+            << message << std::endl;
+
+        exit(EXIT_FAILURE);
+    }
+
+
+
     enum DiagnosticKind {
         FATAL,
         BLOCKING,
@@ -152,11 +194,11 @@ namespace diagnostics {
         bool first{true};
 
         for (const auto& v : code) {
-            if (!first) {
-                r += ':';
+            if (!first)
+                r += '.';
+            else
                 first = false;
-            }
-            r += v;
+            r += std::to_string(v);
         }
 
         return r;
@@ -242,6 +284,11 @@ namespace diagnostics {
     } current_state{};
 
     Diagnostic& push(DiagnosticKind kind, const ErrorCode& code) {
+        if (current_state.stages.empty())
+            exit_fault({
+                "diagnostics::current_state.stages was empty when trying to push diagnostic\n"
+            });
+
         Diagnostic r{};
         std::vector<Diagnostic>& current_v = current_state.stages.back().errors;
 
@@ -259,6 +306,17 @@ namespace diagnostics {
         return current_v.back();
     }
 
+    Diagnostic& get_last() {
+        std::vector<Diagnostic>& current_v = current_state.stages.back().errors;
+
+        if (current_v.empty())
+            exit_fault({
+                "diagnostics::current_state.stages.back() was empty when trying to get last element"
+            });
+
+        return current_v.back();
+    }
+
     Stage& new_stage(std::string name) {
         Stage r{};
 
@@ -268,48 +326,7 @@ namespace diagnostics {
         return current_state.stages.back();
     }
 
-
     
-    struct FatalExit {
-        std::string_view message;
-        std::optional<int> exit_code;
-    };
-    [[noreturn]] void exit_fatal(FatalExit data) {
-        std::cerr << "FATAL ERROR:\n"
-            << data.message << std::endl;
-
-        if (data.exit_code)
-            exit(data.exit_code.value());
-        else
-            exit(EXIT_FAILURE);
-    }
-
-    struct FaultExit {
-        std::optional<std::string_view> message;
-        std::optional<int> exit_code;
-    };
-    [[noreturn]] void exit_fault(FaultExit data) {
-        std::cerr << "COMPILER FAILURE:";
-
-        if (data.message)
-            std::cerr << '\n'
-                << data.message.value() << std::endl;
-        else
-            std::cerr << " unspsecified" << std::endl;
-
-        if (data.exit_code)
-            exit(data.exit_code.value());
-        else
-            exit(EXIT_FAILURE);
-    }
-
-    [[noreturn]] void exit_todo(std::string_view message) {
-        std::cerr << "UNIMPLEMENTED FEATURE:\n"
-            << message << std::endl;
-
-        exit(EXIT_FAILURE);
-    }
-
 }
 
 
@@ -338,6 +355,26 @@ namespace constants {
 */
 
 namespace tokens3 {
+
+    namespace errors {
+        
+        const struct {
+            uint32_t MAIN{1};
+
+            uint32_t INVALID_DIGIT_MAIN{1};
+            uint32_t INVALID_DIGIT_FOR_BASE{1};
+            uint32_t INVALID_DIGIT_OVERALL{2};
+
+            uint32_t MULTIPLE_DOT{2};
+            uint32_t EMPTY_PART{3};
+        } malformed_num_c;
+        diagnostics::Diagnostic& malformed_num() {
+
+        }
+
+    }
+
+
 
     //straight from ChatGPT
     template<class T>
@@ -412,7 +449,7 @@ namespace tokens3 {
 
             value = integer + fraction;
             return true;
-            };
+        };
 
         // Find the optional p/P exponent separator.
         size_t p = text.find_first_of("pP", i);
@@ -769,6 +806,8 @@ namespace semanticTree {
         } operator_misuse_c{};
         diagnostics::Diagnostic& operator_misuse(OperatorKind kind, std::string_view name) {
             
+
+            diagnostics::exit_todo("errors related to operator misuse");
         }
 
         const struct {
@@ -778,6 +817,8 @@ namespace semanticTree {
         } type_mismatch_c{};
         diagnostics::Diagnostic& type_mismatch(const ExprNode& expr, TypeInfo* target) {
             
+
+            diagnostics::exit_todo("errors related to type type missmatches");
         }
 
     }
@@ -1077,15 +1118,18 @@ namespace parseTree {
 
         const struct {
             uint32_t MAIN{1};
+
             uint32_t DIFF_VALUE{1};
             uint32_t DIFF_KIND{2};
+            uint32_t ENCOUNTER_END{3};
         } expected_token_c{};
         diagnostics::Diagnostic& expected_token(const tokens3::Token& got, const tokens3::Token& expected) {
             
-            bool same_kind = got.kind == expected.kind;
             uint32_t last_code{expected_token_c.DIFF_KIND};
-            if (same_kind)
+            if (got.kind == expected.kind)
                 last_code = expected_token_c.DIFF_VALUE;
+            else if (got.kind == tokens3::Token::END)
+                last_code = expected_token_c.ENCOUNTER_END;
 
             diagnostics::Diagnostic& r = diagnostics::push(diagnostics::RECOVERED, { constants::stage_code.PARSING, expected_token_c.MAIN, last_code });
 
