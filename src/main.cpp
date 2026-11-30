@@ -203,28 +203,27 @@ namespace diagnostics {
 
 
 
-    struct DiagnosticComponent : public BiN::IPrintable {
-        
+    class Diagnostic;
+    using DiagnosticPtr = std::shared_ptr<Diagnostic>;
 
-        virtual ~DiagnosticComponent() = default;
+
+
+    struct SourceRange {
+        std::string src_name;
+        size_t start;
+        size_t end;
     };
 
-    namespace components {
-        
-        struct Text : public DiagnosticComponent {
-            std::string body;
+    struct SourceReference {
+        SourceRange range;
+        size_t exact;
+        std::string label;
+    };
 
-            Text(std::string_view s)
-                : body(std::string(s))
-            {}
-
-            virtual void print(std::ostream& os, size_t indent = 0) const override {
-                do_indent(os, indent);
-                os << body << '\n';
-            }
-        };
-
-    }
+    struct TextEdit {
+        SourceRange range;
+        std::string replacement;
+    };
 
 
 
@@ -248,13 +247,7 @@ namespace diagnostics {
 
         virtual void print(std::ostream& os, size_t indent = 0) const override {
             do_indent(os, indent);
-            os << header;
-
-            for (const auto& v : components)
-                v->print(os, indent + 1);
-
-            do_indent(os, indent);
-            os << "(error code: "<< code_to_string(error_code) << ")\n";
+            os << header << "(error code: "<< code_to_string(error_code) << ")\n";
         }
    
         DiagnosticKind kind;
@@ -262,13 +255,6 @@ namespace diagnostics {
         ErrorCode error_code{};
 
         std::string header;
-        std::vector<std::unique_ptr<DiagnosticComponent>> components{};
-
-        template<class T, class... A>
-        Diagnostic& add_component(A... args) {
-            components.push_back(std::make_unique<T>(args...));
-            return *this;
-        }
 
     };
 
@@ -276,7 +262,7 @@ namespace diagnostics {
 
     struct Stage {
         std::string name;
-        std::vector<Diagnostic> errors{};
+        std::vector<DiagnosticPtr> errors{};
     };
 
     struct State {
@@ -285,7 +271,7 @@ namespace diagnostics {
 
     } current_state{};
 
-    Diagnostic& push(DiagnosticKind kind, const ErrorCode& code) {
+    DiagnosticPtr push(DiagnosticKind kind, const ErrorCode& code) {
         if (current_state.stages.empty())
             exit_fault({
                 "diagnostics::current_state.stages was empty when trying to push diagnostic\n"
@@ -296,17 +282,17 @@ namespace diagnostics {
             : (kind == INFO) ? ErrorLevel::IGNORE
             : ErrorLevel::ERROR
             ;
-        Diagnostic r{kind, level};
-        r.error_code = code;
+        auto r = std::make_shared<Diagnostic>(kind, level);
+        r->error_code = code;
 
-        std::vector<Diagnostic>& current_v = current_state.stages.back().errors;
+        std::vector<DiagnosticPtr>& current_v = current_state.stages.back().errors;
                
-        current_v.push_back(std::move(r));
+        current_v.push_back(r);
         return current_v.back();
     }
 
-    Diagnostic& get_last() {
-        std::vector<Diagnostic>& current_v = current_state.stages.back().errors;
+    DiagnosticPtr get_last() {
+        std::vector<DiagnosticPtr>& current_v = current_state.stages.back().errors;
 
         if (current_v.empty())
             exit_fault({
@@ -367,8 +353,10 @@ namespace tokens3 {
             uint32_t MULTIPLE_DOT{2};
             uint32_t EMPTY_PART{3};
         } malformed_num_c;
-        diagnostics::Diagnostic& malformed_num() {
+        diagnostics::DiagnosticPtr malformed_num() {
 
+
+            diagnostics::exit_todo("errors related to malformed numbers");
         }
 
     }
@@ -508,6 +496,7 @@ namespace tokens3 {
         std::string src_name {"auto generated"};
 
         size_t index{0};
+        size_t end{0};
 
         size_t line{0};
         size_t col {0};
@@ -632,6 +621,7 @@ namespace tokens3 {
 
                 auto push_token = [&](Token::Kind kind)->void {
                     token.kind = kind;
+                    token.end = index;
                     result.data.push_back(token);
                 };
 
@@ -808,7 +798,7 @@ namespace semanticTree {
 
             uint32_t NOTHING_FOUND{1};
         } operator_misuse_c{};
-        diagnostics::Diagnostic& operator_misuse(OperatorKind kind, std::string_view name) {
+        diagnostics::DiagnosticPtr operator_misuse(OperatorKind kind, std::string_view name) {
             
 
             diagnostics::exit_todo("errors related to operator misuse");
@@ -819,7 +809,7 @@ namespace semanticTree {
 
             uint32_t NOTHING_FOUND{1};
         } type_mismatch_c{};
-        diagnostics::Diagnostic& type_mismatch(const ExprNode& expr, TypeInfo* target) {
+        diagnostics::DiagnosticPtr type_mismatch(const ExprNode& expr, TypeInfo* target) {
             
 
             diagnostics::exit_todo("errors related to type type missmatches");
@@ -1133,7 +1123,7 @@ namespace parseTree {
 
             uint32_t ENCOUNTER_END{1};
         } expected_token_c{};
-        diagnostics::Diagnostic& expected_token(const tokens3::Token& got, const tokens3::Token& expected) {
+        diagnostics::DiagnosticPtr expected_token(const tokens3::Token& got, const tokens3::Token& expected) {
             
             diagnostics::ErrorCode code;
 
@@ -1148,7 +1138,7 @@ namespace parseTree {
                     code.push_back(expected_token_c.DIFF_KIND);
             }
 
-            diagnostics::Diagnostic& r = diagnostics::push(diagnostics::RECOVERED, code);
+            diagnostics::DiagnosticPtr r = diagnostics::push(diagnostics::RECOVERED, code);
 
             //TODO: message with components
 
