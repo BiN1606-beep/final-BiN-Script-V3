@@ -1,0 +1,11 @@
+_print <sint64> 42;
+
+var my\ var: sint64 = 42;
+
+'hello world'+=0x03_f.6p9====y
+YES 'big long
+string' END
+
+func main(args: [dyn]char) {
+    println(str "Hello, world!");
+};

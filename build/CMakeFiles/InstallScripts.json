@@ -1,7 +1,7 @@
 {
 	"InstallScripts" : 
 	[
-		"/mnt/shared/Projects/fix-semantics-final/build/cmake_install.cmake"
+		"/home/BiN/Shared/Projects/fix-semantics-final/build/cmake_install.cmake"
 	],
 	"Parallel" : false
 }

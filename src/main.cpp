@@ -2,26 +2,30 @@
     this time i know what im doing, trust
 */
 
-#include <algorithm>
-#include <cstddef>
-#include <cstdlib>
-#include <iostream>
-#include <cctype>
+//#include <algorithm>
+//#include <cstddef>
+//#include <cstdlib>
+//#include <cctype>
 
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
 #include <cmath>
 
+#include <gmp.h>
+#include <ios>
 #include <optional>
 #include <memory>
-#include <ostream>
-#include <utility>
+//#include <utility>
 #include <variant>
 #include <functional>
 
 #include <string_view>
 #include <string>
+#include <gmpxx.h>
+#include <iostream>
+#include <fstream>
 
 #include <vector>
 #include <unordered_set>
@@ -41,6 +45,25 @@ const char* TEXT =
 "string' END\n"
 ;
 
+int UPDATE_TEXT() {
+    std::ifstream my_ifs("/mnt/shared/Projects/fix-semantics-final/source.txt", std::ios::binary);
+    
+    if (!my_ifs)
+        return -1;
+
+    my_ifs.seekg(0, std::ios::end);
+    size_t count = my_ifs.tellg();
+    my_ifs.seekg(0, std::ios::beg);
+
+    char* p = new char[count + 1];
+    my_ifs.read(p, count);
+    p[count] = '\0';
+
+    TEXT = p;
+
+    return 0;
+}
+
 
 
 /*
@@ -51,6 +74,19 @@ void do_indent(std::ostream& os, size_t indent) {
     while (indent--)
         os << "  ";
 }
+
+namespace std {
+    mpf_class pow(const mpf_class& base, const mpf_class& exp) {
+        if (exp < 0)
+            return 1 / std::pow(base, -exp);
+
+        mpf_class r;
+        mpf_pow_ui(r.get_mpf_t(), base.get_mpf_t(), exp.get_ui());
+        return r;
+    }
+}
+
+
 
 namespace BiN { 
 
@@ -247,7 +283,7 @@ namespace diagnostics {
 
         virtual void print(std::ostream& os, size_t indent = 0) const override {
             do_indent(os, indent);
-            os << header << "(error code: "<< code_to_string(error_code) << ")\n";
+            os << header << "(code: "<< code_to_string(error_code) << ")\n";
         }
    
         DiagnosticKind kind;
@@ -403,6 +439,10 @@ namespace tokens3 {
             T divisor = 1;
             bool dot = false;
 
+            bool neg = tolower(part.back()) == 'n';
+            if (neg)
+                part.remove_suffix(1);
+
             for (char c : part) {
                 if (c == '_')
                     continue;
@@ -435,6 +475,10 @@ namespace tokens3 {
             }
 
             value = integer + fraction;
+            
+            if (neg)
+                value = -value;
+
             return true;
         };
 
@@ -455,24 +499,25 @@ namespace tokens3 {
         if (p == std::string_view::npos) {
             result = value;
             return true;
-        }
+        }   
 
         // Parse the exponent using the same base.
         size_t exponent_start = p + 1;
-        bool negative_exponent = false;
+        //bool negative_exponent = false;
 
-        if (exponent_start < text.size() && text[exponent_start] == '-') {
+        /*if (exponent_start < text.size() && text[exponent_start] == '-') {
             negative_exponent = true;
             ++exponent_start;
-        }
+        }*/
 
         T exponent = 0;
 
         if (!parse_part(text.substr(exponent_start), exponent))
             return false;
 
-        if (negative_exponent)
+        /*if (negative_exponent)
             exponent = -exponent;
+        */
 
         result = value * static_cast<T>(
             std::pow(static_cast<T>(base), exponent)
@@ -819,7 +864,7 @@ namespace semanticTree {
 
 
 
-    struct OperatorInfo {
+    /*struct OperatorInfo {
         using PrefixCheck = std::function<ExprPtr(ExprPtr)>;
         using SuffixCheck = std::function<ExprPtr(ExprPtr)>;
         using BinaryCheck = std::function<ExprPtr(ExprPtr, ExprPtr)>;
@@ -835,7 +880,7 @@ namespace semanticTree {
         std::unordered_map<std::string_view, void(*)()> other_operators{};
 
         std::function<ExprPtr(ExprPtr)> get_size = nullptr;
-    };
+    };*/
 
 
 
@@ -848,7 +893,7 @@ namespace semanticTree {
             return this == other;
         }
 
-        OperatorInfo operators;
+        //OperatorInfo operators;
 
         virtual std::function<ExprPtr()> to_type(ExprPtr self, TypeInfo* target) {
             if (equals(target))
@@ -887,7 +932,7 @@ namespace semanticTree {
 
         TypeInfo* type_info = nullptr;
 
-        virtual ExprPtr prefix_operator(std::string_view key) const {
+        /*virtual ExprPtr prefix_operator(std::string_view key) const {
             auto& overload_ops = operators.prefix_operators;
             auto& type_ops = type_info->operators.prefix_operators;
 
@@ -972,7 +1017,7 @@ namespace semanticTree {
             //TODO: use proper error
             std::cerr << "invalid member access\n";
             return make_error_expr();
-        }
+        }*/
         
         virtual ExprPtr expect(TypeInfo* target) const {
 
@@ -996,7 +1041,7 @@ namespace semanticTree {
             return make_error_expr();
         }
 
-        virtual ExprPtr get_size() const {
+        /*virtual ExprPtr get_size() const {
 
             auto f = operators.get_size;
             if (f)
@@ -1008,10 +1053,9 @@ namespace semanticTree {
 
             diagnostics::exit_todo("errors for the following scenario: cannot get size of expression");
             return make_error_expr();
-        }
+        }*/
 
-        //TEMP
-        virtual std::optional<size_t> comptime_size() const {
+        virtual std::optional<mpf_class> comptime_value() const {
             return std::nullopt;
         }
 
@@ -1019,7 +1063,7 @@ namespace semanticTree {
         virtual void interpret() const {}; //TODO! change to virtual void interpret(interpreter::State) = 0;
 
     protected:
-        OperatorInfo operators{};
+        //OperatorInfo operators{};
 
         virtual std::function<ExprPtr()> to_type(TypeInfo* target) const {
             return nullptr;
@@ -1051,7 +1095,7 @@ namespace semanticTree {
             os << "error_expression\n";
         }
 
-        virtual ExprPtr prefix_operator(std::string_view key) const override {
+        /*virtual ExprPtr prefix_operator(std::string_view key) const override {
             return shared_from_this();
         }
 
@@ -1069,7 +1113,7 @@ namespace semanticTree {
 
         virtual ExprPtr get_size() const override {
             return this->shared_from_this();
-        }
+        }*/
 
     protected:
         virtual std::function<ExprPtr()> to_type(TypeInfo* target) const override {
@@ -1296,8 +1340,8 @@ namespace parseTree {
                 os << "litteral number\n";
             }
 
-            virtual std::optional<size_t> comptime_size() const override {
-                size_t r;
+            virtual std::optional<mpf_class> comptime_value() const override {
+                mpf_class r;
                 if (tokens3::parse_num(value, r))
                     return r;
                 else
@@ -1507,6 +1551,11 @@ int main(int argc, char** argv) {
     std::cout << "Hello, world!\n";
 
 
+
+    if (UPDATE_TEXT() != 0)
+        std::cerr << "could not open file :(\n";
+
+
     
     if (1){
         std::cout << "tokenizer3 test:\n";
@@ -1549,11 +1598,19 @@ int main(int argc, char** argv) {
 
 
 
+        //std::string text = " 2p3n + my\\ var ";
+
+
+
         tokens3::TokenStream tokens = tz.tokenize(TEXT, "test soruce");
 
         std::cout << "tokens:\n";
         for (const auto& tok : tokens.data)
             std::cout << tok.value << "\t" << tok.col << '\n';
+
+        /*long double number;
+        tokens3::parse_num(tokens.data[0].value, number);
+        std::cout << "number: " << number << '\n';*/
     } 
 
 
@@ -1561,9 +1618,12 @@ int main(int argc, char** argv) {
     if (1) {
         std::cout << "number test:\n";
 
-        long double a;
-        tokens3::parse_num("0d1.02p-3", a);
+        mpf_class a;
 
+        tokens3::parse_num("0d1.02p3n", a);
+        std::cout << a << '\n';
+
+        tokens3::parse_num("2np3n", a);
         std::cout << a << '\n';
     }
 
@@ -1588,7 +1648,7 @@ int main(int argc, char** argv) {
         //x = x->suffix_operator("&");
 
         x->print(std::cout);
-        std::cout << x->comptime_size().value() << '\n';
+        std::cout << x->comptime_value().value() << '\n';
     }
 
 
