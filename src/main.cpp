@@ -1018,6 +1018,30 @@ namespace semanticTree {
             std::cerr << "invalid member access\n";
             return make_error_expr();
         }*/
+
+        /*virtual ExprPtr get_size() const {
+
+            auto f = operators.get_size;
+            if (f)
+                return f(shared_from_this());
+
+            f = type_info->operators.get_size;
+            if (f)
+                return f(shared_from_this());
+
+            diagnostics::exit_todo("errors for the following scenario: cannot get size of expression");
+            return make_error_expr();
+        }*/
+
+        virtual ExprPtr apply(std::vector<ExprPtr> args) const {
+            diagnostics::exit_todo("errors for invalid apply");
+            return make_error_expr();
+        }
+
+        virtual ExprPtr member(size_t hash) const {
+            diagnostics::exit_todo("errors for invalid member");
+            return make_error_expr();
+        }
         
         virtual ExprPtr expect(TypeInfo* target) const {
 
@@ -1040,20 +1064,6 @@ namespace semanticTree {
             std::cerr << "type error. No conversion available :(\n";
             return make_error_expr();
         }
-
-        /*virtual ExprPtr get_size() const {
-
-            auto f = operators.get_size;
-            if (f)
-                return f(shared_from_this());
-
-            f = type_info->operators.get_size;
-            if (f)
-                return f(shared_from_this());
-
-            diagnostics::exit_todo("errors for the following scenario: cannot get size of expression");
-            return make_error_expr();
-        }*/
 
         virtual std::optional<mpf_class> comptime_value() const {
             return std::nullopt;
@@ -1114,6 +1124,14 @@ namespace semanticTree {
         virtual ExprPtr get_size() const override {
             return this->shared_from_this();
         }*/
+
+        virtual ExprPtr apply(std::vector<ExprPtr> args) const override {
+            return shared_from_this();
+        }
+
+        virtual ExprPtr member(size_t hash) const override {
+            return shared_from_this();
+        }
 
     protected:
         virtual std::function<ExprPtr()> to_type(TypeInfo* target) const override {
